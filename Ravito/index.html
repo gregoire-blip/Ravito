@@ -24,6 +24,7 @@ small,.mute{color:var(--mute)}a{color:var(--hi)}
 <div class="row">
 <label>Écart max. au tracé <select id="rad"><option value="300">300 m</option><option value="700" selected>700 m</option><option value="1500">1,5 km</option><option value="3000">3 km</option></select></label>
 <label><input type="checkbox" id="hot" checked> Hôtels</label>
+<label><input type="checkbox" id="lite" checked> Moins de résultats en ville</label>
 <button class="main" id="go">Analyser le parcours</button>
 </div>
 <p id="status" class="mute">Chargez un fichier GPX pour commencer.</p>
@@ -89,7 +90,12 @@ P.done.push(i);await save();draw();await wait(3000)}
 status(`Analyse terminée : ${Object.keys(P.pois).length} lieux. Exportez le parcours pour le téléphone.`)}
 catch(e){status(`Analyse arrêtée (${e.message}). Relancez « Analyser » : elle reprendra au même tronçon.`)}busy=false;draw()}
 /* affichage */
-const all=()=>Object.values(P.pois).sort((a,b)=>a.km-b.km);
+/* choix abondant (3 lieux du même type à moins de 50 m du tracé sur ±2 km) : on écarte les plus éloignés */
+let memo,memoKey,memoSrc;
+function all(){const v=Object.values(P.pois),lite=$('lite').checked,key=v.length+'/'+lite;
+if(memoSrc===P.pois&&memoKey===key)return memo;memoSrc=P.pois;memoKey=key;v.sort((a,b)=>a.km-b.km);
+if(!lite)return memo=v;const near={};for(const p of v)if(p.off<=.05)(near[p.c]??=[]).push(p.km);
+return memo=v.filter(p=>p.off<=.05||(near[p.c]||[]).filter(k=>Math.abs(k-p.km)<=2).length<3)}
 function item(p){const g=`https://www.google.com/maps/search/?api=1&query=${p.ll}`;
 return`<div class="item"><b>km ${p.km.toFixed(0)}</b> (dans ${(p.km-pos).toFixed(1)} km) ${esc(p.name)}, ${esc(p.town)}<br><small>${CAT[p.c]}, à ${Math.round(p.off*1000)} m du tracé. Horaires : ${esc(p.h)||'non renseignés'} ${esc(p.tel)}</small> <a href="${g}" target="_blank" rel="noopener">Voir</a></div>`}
 function show(){const up=all().filter(p=>p.km>=pos-.2),f=$('filter').value;
@@ -121,7 +127,7 @@ if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fill
 $('km').oninput=()=>{pos=+$('km').value;fix=false;show()};
 $('say').onclick=say;setInterval(()=>{if($('auto').checked)say()},900000);
 $('filter').innerHTML='<option value="">Tout</option>'+Object.entries(CAT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-$('filter').onchange=draw;$('go').onclick=analyse;
+$('filter').onchange=draw;$('lite').onchange=draw;$('go').onclick=analyse;
 $('gpx').onchange=async e=>{const f=e.target.files[0];if(f&&!busy)loadGPX(await f.text());e.target.value=''};
 $('imp').onchange=async e=>{const f=e.target.files[0];if(!f||busy)return;try{const d=JSON.parse(await f.text());if(!d.pts?.length)throw 0;P=d;pos=0;await save();draw();status('Parcours importé.')}catch(x){status('Fichier non reconnu : choisissez un export Ravito.')}};
 $('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(P)],{type:'application/json'}));a.download='parcours-ravito.json';a.click()};

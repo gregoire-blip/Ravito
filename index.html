@@ -64,13 +64,13 @@ const pts=[];let km=0;for(const e of n){const p=[+e.getAttribute('lat'),+e.getAt
 if(pts.length<2)return status('Ce fichier ne contient pas de tracé lisible.');
 P={name:'',pts,pois:{},done:[],rad:0,hot:true};pos=0;$('km').value=0;save();draw();status(`Tracé chargé : ${Math.round(km)} km. Lancez l’analyse.`)}
 /* OpenStreetMap */
-const API=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const API=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function ask(q){const errs={},dead=new Set();for(let i=0;i<6&&dead.size<2;i++){const u=API[i%2],h=new URL(u).host;if(dead.has(u))continue;
+async function ask(q){const errs={},dead=new Set();for(let i=0;i<12&&dead.size<3;i++){const u=API[i%3],h=new URL(u).host;if(dead.has(u))continue;
 try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q})});
 if(r.ok){const j=await r.json();if(!/runtime error/.test(j.remark||''))return j.elements;errs[h]='requête trop lourde'}else{errs[h]='erreur '+r.status;if(r.status===403||r.status===406)dead.add(u)}}
 catch(e){errs[h]='injoignable'}
-if(i<5&&dead.size<2){status(`${h} : ${errs[h]}. Nouvel essai dans 30 s…`);await wait(30000)}}
+if(i<11&&dead.size<3){status(`${h} : ${errs[h]}. Nouvel essai dans 30 s…`);await wait(30000)}}
 throw Error(Object.entries(errs).map(x=>x.join(' : ')).join(' ; '))}
 function category(t){if(t.shop==='bakery')return'bakery';if(/^(supermarket|convenience|general)$/.test(t.shop))return'market';if(t.amenity==='fuel')return'fuel';
 if(/^(restaurant|fast_food|cafe|bar)$/.test(t.amenity))return'resto';if(t.amenity==='drinking_water')return'water';if(t.tourism)return'hotel'}

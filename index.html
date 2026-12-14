@@ -14,7 +14,7 @@ button.main{background:var(--hi);color:#10251f;border:0;font-weight:700}
 small,.mute{color:var(--mute)}a{color:var(--hi)}
 #map{height:340px;border-radius:12px;display:none}
 button[aria-pressed=true]{background:var(--hi);color:#10251f;font-weight:700}
-#cats button{flex:1}
+#cats button{flex:1;padding:12px 4px}
 .item{border-bottom:1px solid #ffffff22;padding:8px 0}
 </style></head><body>
 <h1>Ravito</h1>
@@ -25,17 +25,15 @@ button[aria-pressed=true]{background:var(--hi);color:#10251f;font-weight:700}
 </div>
 <div class="row">
 <label>Écart max. au tracé <select id="rad"><option value="300">300 m</option><option value="700" selected>700 m</option><option value="1500">1,5 km</option><option value="3000">3 km</option></select></label>
-<label><input type="checkbox" id="lite" checked> Moins de résultats en ville</label>
+<label hidden><input type="checkbox" id="lite" checked> Moins de résultats en ville</label>
 <button class="main" id="go">Analyser le parcours</button>
 </div>
 <p id="status" class="mute">Chargez un fichier GPX pour commencer.</p>
 <div class="row">
 <button class="main" id="gps">Me localiser</button>
 <label>Km du parcours <input id="km" type="number" min="0" step="1" value="0" style="width:6em"></label>
-<button id="say">Annoncer</button>
-<label><input type="checkbox" id="auto"> Annonce toutes les 15 min</label>
 </div>
-<div class="row" id="cats"><button data-g="food" aria-pressed="true">Boulangerie, supermarché, station, restaurant</button><button data-g="water" aria-pressed="true">Eau</button><button data-g="hotel" aria-pressed="true">Hôtels</button></div>
+<div class="row" id="cats"><button data-g="food" aria-pressed="false">Ravito</button><button data-g="water" aria-pressed="false">Eau</button><button data-g="hotel" aria-pressed="false">Hôtels</button><button data-g="resto" aria-pressed="false">Resto</button></div>
 <div id="next"></div>
 <h2>Carte</h2><div id="map"></div>
 <h2>Longues portions sans ravitaillement</h2><div id="gaps" class="mute">Après analyse.</div>
@@ -45,7 +43,7 @@ button[aria-pressed=true]{background:var(--hi);color:#10251f;font-weight:700}
 <script>
 const $=id=>document.getElementById(id);
 const CAT={bakery:'Boulangerie',market:'Supermarché ou épicerie',fuel:'Station-service',resto:'Restaurant, café',water:'Eau potable',hotel:'Hôtel'};
-const G={food:['bakery','market','fuel','resto'],water:['water'],hotel:['hotel']},on=new Set(Object.keys(G));
+const G={food:['bakery','market','fuel'],water:['water'],hotel:['hotel'],resto:['resto']},on=new Set();
 const shown=c=>[...on].some(g=>G[g].includes(c));
 let P={name:'',pts:[],pois:{},done:[],rad:0,hot:true},map,layer,me,pos=0,busy=false;
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -84,7 +82,7 @@ try{for(let i=0;i<n;i++){if(P.done.includes(i))continue;status(`Analyse : tronç
 const seg=P.pts.filter(p=>p[2]>=i*40-1&&p[2]<=(i+1)*40+1);if(seg.length<2){P.done.push(i);continue}
 const line=simplify(seg,.08).map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
 const a=`(around:${rad},${line})`;
-const els=await ask(`[out:json][timeout:120];(nwr${a}[shop~"^(bakery|supermarket|convenience|general)$"];nwr${a}[amenity~"^(fuel|restaurant|fast_food|cafe|bar|drinking_water)$"];${hot?`nwr(around:${Math.max(rad,2000)},${line})[tourism=hotel];`:''}node(around:4000,${line})[place~"^(city|town|village)$"];);out center tags;`);
+const els=await ask(`[out:json][timeout:120];(nwr${a}[shop~"^(bakery|supermarket|convenience|general)$"];nwr${a}[amenity~"^(fuel|restaurant|fast_food|cafe|bar|drinking_water)$"];${hot?`nwr(around:700,${line})[tourism=hotel];`:''}node(around:4000,${line})[place~"^(city|town|village)$"];);out center tags;`);
 const towns=els.filter(e=>e.tags.place);
 for(const e of els){const t=e.tags,c=!t.place&&category(t);if(!c)continue;const ll=[e.lat??e.center.lat,e.lon??e.center.lon],pr=project(ll,seg);
 let town=t['addr:city'];if(!town){let m=1e9;for(const v of towns){const d=dist(ll,[v.lat,v.lon]);if(d<m){m=d;town=v.tags.name}}}
@@ -97,13 +95,13 @@ catch(e){status(`Analyse arrêtée (${e.message}). Relancez « Analyser » : ell
 let memo,memoKey,memoSrc;
 function all(){const v=Object.values(P.pois),lite=$('lite').checked,key=v.length+'/'+lite;
 if(memoSrc===P.pois&&memoKey===key)return memo;memoSrc=P.pois;memoKey=key;v.sort((a,b)=>a.km-b.km);
-if(!lite)return memo=v;const near={};for(const p of v)if(p.off<=.05)(near[p.c]??=[]).push(p.km);
-return memo=v.filter(p=>p.off<=.05||(near[p.c]||[]).filter(k=>Math.abs(k-p.km)<=2).length<3)}
+const h=v.filter(p=>p.c!=='hotel'||p.off<=.7);if(!lite)return memo=h;const near={};for(const p of v)if(p.off<=.05)(near[p.c]??=[]).push(p.km);
+return memo=h.filter(p=>p.c==='hotel'||p.off<=.05||(near[p.c]||[]).filter(k=>Math.abs(k-p.km)<=2).length<3)}
 function item(p){const g=`https://www.google.com/maps/search/?api=1&query=${p.ll}`;
 return`<div class="item"><b>km ${p.km.toFixed(0)}</b> (dans ${(p.km-pos).toFixed(1)} km) ${esc(p.name)}, ${esc(p.town)}<br><small>${CAT[p.c]}, à ${Math.round(p.off*1000)} m du tracé. Horaires : ${esc(p.h)||'non renseignés'} ${esc(p.tel)}</small> <a href="${g}" target="_blank" rel="noopener">Voir</a></div>`}
 function show(){const up=all().filter(p=>p.km>=pos-.2);
 $('next').innerHTML=[...Object.keys(G)].filter(g=>on.has(g)).map(g=>{const p=up.find(q=>G[g].includes(q.c));return p?`<div class="next"><b>${CAT[p.c]}</b><span class="km">${Math.max(0,p.km-pos).toFixed(1)}<small> km</small></span><span>${esc(p.town)}<br><small>${esc(p.name)}. ${esc(p.h)||'Horaires inconnus'}</small></span></div>`:''}).join('');
-$('list').innerHTML=up.filter(p=>shown(p.c)).slice(0,80).map(item).join('')||'<p class="mute">Rien à afficher.</p>'}
+$('list').innerHTML=up.filter(p=>shown(p.c)).slice(0,10).map(item).join('')||`<p class="mute">${on.size?'Rien à afficher.':'Touchez un bouton pour afficher les lieux.'}</p>`}
 function draw(){show();const food=all().filter(p=>G.food.includes(p.c)),n=P.pts.length;
 if(food.length){const covered=Math.min(P.pts.at(-1)[2],P.done.length*40),k=[0,...food.map(p=>p.km).filter(k=>k<=covered),covered];
 const g=k.slice(1).map((b,i)=>[k[i],b]).filter(x=>x[1]-x[0]>30);
@@ -115,8 +113,6 @@ const col={bakery:'#b45f06',market:'#1155cc',fuel:'#555',resto:'#7a3fa0',water:'
 for(const p of all())if(shown(p.c))L.circleMarker(p.ll,{radius:5,color:col[p.c]}).bindPopup(item(p)).addTo(layer);
 if(map._n!==n){map.fitBounds(line.getBounds());map._n=n}}
 /* course */
-function say(){const up=all().filter(p=>p.km>=pos);const p=up.find(q=>G.food.includes(q.c)),t=p?`${CAT[p.c]} dans ${Math.round(p.km-pos)} kilomètres, à ${p.town||'proximité'}.`:'Aucun ravitaillement connu devant vous.';
-speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';speechSynthesis.speak(u)}
 let lock,watch,fix=false,center=false;
 async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(watch&&!document.hidden)awake()});
@@ -128,7 +124,6 @@ pos=r.km;fix=true;$('km').value=Math.round(pos);status(`Position : km ${pos.toFi
 if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).addTo(map);if(center){map.setView(here,15);center=false}}},
 ()=>status('Position indisponible. Autorisez la localisation pour ce site.'),{enableHighAccuracy:true,maximumAge:10000})};
 $('km').oninput=()=>{pos=+$('km').value;fix=false;show()};
-$('say').onclick=say;setInterval(()=>{if($('auto').checked)say()},900000);
 for(const b of $('cats').children)b.onclick=()=>{const g=b.dataset.g;on.has(g)?on.delete(g):on.add(g);b.setAttribute('aria-pressed',on.has(g));draw()};$('lite').onchange=draw;$('go').onclick=analyse;
 $('gpx').onchange=async e=>{const f=e.target.files[0];if(f&&!busy)loadGPX(await f.text());e.target.value=''};
 $('imp').onchange=async e=>{const f=e.target.files[0];if(!f||busy)return;try{const d=JSON.parse(await f.text());if(!d.pts?.length)throw 0;P=d;pos=0;await save();draw();status('Parcours importé.')}catch(x){status('Fichier non reconnu : choisissez un export Ravito.')}};

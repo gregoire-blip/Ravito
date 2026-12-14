@@ -14,7 +14,9 @@ button.main{background:var(--hi);color:#10251f;border:0;font-weight:700}
 small,.mute{color:var(--mute)}a{color:var(--hi)}
 #map{height:340px;border-radius:12px;display:none}
 button[aria-pressed=true]{background:var(--hi);color:#10251f;font-weight:700}
-#cats button{flex:1;padding:12px 4px}
+#cats{display:grid;grid-template-columns:repeat(4,1fr)}
+#cats button{padding:12px 2px;font-size:.9rem}
+#cats [data-g=cemetery]{grid-column:2;grid-row:2}
 .item{border-bottom:1px solid #ffffff22;padding:8px 0}
 </style></head><body>
 <h1>Ravito</h1>
@@ -33,17 +35,17 @@ button[aria-pressed=true]{background:var(--hi);color:#10251f;font-weight:700}
 <button class="main" id="gps">Me localiser</button>
 <label>Km du parcours <input id="km" type="number" min="0" step="1" value="0" style="width:6em"></label>
 </div>
-<div class="row" id="cats"><button data-g="food" aria-pressed="false">Ravito</button><button data-g="water" aria-pressed="false">Eau</button><button data-g="hotel" aria-pressed="false">Hôtels</button><button data-g="resto" aria-pressed="false">Resto</button></div>
+<div class="row" id="cats"><button data-g="food" aria-pressed="false">Ravito</button><button data-g="water" aria-pressed="false">Eau</button><button data-g="hotel" aria-pressed="false">Hôtels</button><button data-g="resto" aria-pressed="false">Resto</button><button data-g="cemetery" aria-pressed="false">Cimetière</button></div>
 <div id="next"></div>
 <h2>Carte</h2><div id="map"></div>
-<h2>Longues portions sans ravitaillement</h2><div id="gaps" class="mute">Après analyse.</div>
+<h2>Longues portions sans eau</h2><div id="gaps" class="mute">Après analyse.</div>
 <h2>À venir</h2>
 <div id="list"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const CAT={bakery:'Boulangerie',market:'Supermarché ou épicerie',fuel:'Station-service',resto:'Restaurant, café',water:'Eau potable',hotel:'Hôtel'};
-const G={food:['bakery','market','fuel'],water:['water'],hotel:['hotel'],resto:['resto']},on=new Set();
+const CAT={bakery:'Boulangerie',market:'Supermarché ou épicerie',fuel:'Station-service',resto:'Restaurant, café',water:'Eau potable',hotel:'Hôtel',cemetery:'Cimetière'};
+const G={food:['bakery','market','fuel'],water:['water'],cemetery:['cemetery'],hotel:['hotel'],resto:['resto']},on=new Set();
 const shown=c=>[...on].some(g=>G[g].includes(c));
 let P={name:'',pts:[],pois:{},done:[],rad:0,hot:true},map,layer,me,pos=0,busy=false;
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -73,21 +75,22 @@ if(r.ok){const j=await r.json();if(!/runtime error/.test(j.remark||''))return j.
 catch(e){errs[h]='injoignable'}
 if(i<11&&dead.size<3){status(`${h} : ${errs[h]}. Nouvel essai dans 30 s…`);await wait(30000)}}
 throw Error(Object.entries(errs).map(x=>x.join(' : ')).join(' ; '))}
-function category(t){if(t.shop==='bakery')return'bakery';if(/^(supermarket|convenience|general)$/.test(t.shop))return'market';if(t.amenity==='fuel')return'fuel';
+function category(t){if(t.amenity==='grave_yard'||t.landuse==='cemetery')return'cemetery';if(t.shop==='bakery')return'bakery';if(/^(supermarket|convenience|general)$/.test(t.shop))return'market';if(t.amenity==='fuel')return'fuel';
 if(/^(restaurant|fast_food|cafe|bar)$/.test(t.amenity))return'resto';if(t.amenity==='drinking_water')return'water';if(t.tourism==='hotel')return'hotel'}
 async function analyse(){if(busy||!P.pts.length)return;busy=true;const rad=+$('rad').value,hot=true;
-if(P.rad!==rad||P.hot!==hot||P.v!==2){P.v=2;P.pois={};P.done=[];P.rad=rad;P.hot=hot}
+if(P.rad!==rad||P.hot!==hot||P.v!==2){P.v=2;P.pois={};P.done=[];P.cim=[];P.rad=rad;P.hot=hot}
 const total=P.pts.at(-1)[2],n=Math.ceil(total/40);
-try{for(let i=0;i<n;i++){if(P.done.includes(i))continue;status(`Analyse : tronçon ${i+1} sur ${n}…`);
-const seg=P.pts.filter(p=>p[2]>=i*40-1&&p[2]<=(i+1)*40+1);if(seg.length<2){P.done.push(i);continue}
+try{for(let i=0;i<n;i++){P.cim??=[];const full=!P.done.includes(i);if(!full&&P.cim.includes(i))continue;status(`Analyse : tronçon ${i+1} sur ${n}…`);
+const seg=P.pts.filter(p=>p[2]>=i*40-1&&p[2]<=(i+1)*40+1);if(seg.length<2){if(full)P.done.push(i);P.cim.push(i);continue}
 const line=simplify(seg,.08).map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join(',');
 const a=`(around:${rad},${line})`;
-const els=await ask(`[out:json][timeout:120];(nwr${a}[shop~"^(bakery|supermarket|convenience|general)$"];nwr${a}[amenity~"^(fuel|restaurant|fast_food|cafe|bar|drinking_water)$"];${hot?`nwr(around:700,${line})[tourism=hotel];`:''}node(around:4000,${line})[place~"^(city|town|village)$"];);out center tags;`);
+const cim=`nwr${a}[amenity=grave_yard];nwr${a}[landuse=cemetery];`,near=`node(around:4000,${line})[place~"^(city|town|village)$"];`;
+const els=await ask(full?`[out:json][timeout:120];(${cim}nwr${a}[shop~"^(bakery|supermarket|convenience|general)$"];nwr${a}[amenity~"^(fuel|restaurant|fast_food|cafe|bar|drinking_water)$"];${hot?`nwr(around:700,${line})[tourism=hotel];`:''}${near});out center tags;`:`[out:json][timeout:120];(${cim}${near});out center tags;`);
 const towns=els.filter(e=>e.tags.place);
 for(const e of els){const t=e.tags,c=!t.place&&category(t);if(!c)continue;const ll=[e.lat??e.center.lat,e.lon??e.center.lon],pr=project(ll,seg);
 let town=t['addr:city'];if(!town){let m=1e9;for(const v of towns){const d=dist(ll,[v.lat,v.lon]);if(d<m){m=d;town=v.tags.name}}}
 P.pois[e.type+e.id+'_'+Math.round(pr.km/100)]={c,ll,km:pr.km,off:pr.d,name:t.name||CAT[c],town,h:t.opening_hours,tel:t.phone||t['contact:phone']}}
-P.done.push(i);await save();draw();await wait(3000)}
+if(full)P.done.push(i);P.cim.push(i);await save();draw();await wait(3000)}
 status(`Analyse terminée : ${Object.keys(P.pois).length} lieux. Exportez le parcours pour le téléphone.`)}
 catch(e){status(`Analyse arrêtée (${e.message}). Relancez « Analyser » : elle reprendra au même tronçon.`)}busy=false;draw()}
 /* affichage */
@@ -102,14 +105,14 @@ return`<div class="item"><b>km ${p.km.toFixed(0)}</b> (dans ${(p.km-pos).toFixed
 function show(){const up=all().filter(p=>p.km>=pos-.2);
 $('next').innerHTML=[...Object.keys(G)].filter(g=>on.has(g)).map(g=>{const p=up.find(q=>G[g].includes(q.c));return p?`<div class="next"><b>${CAT[p.c]}</b><span class="km">${Math.max(0,p.km-pos).toFixed(1)}<small> km</small></span><span>${esc(p.town)}<br><small>${esc(p.name)}. ${esc(p.h)||'Horaires inconnus'}</small></span></div>`:''}).join('');
 $('list').innerHTML=up.filter(p=>shown(p.c)).slice(0,10).map(item).join('')||`<p class="mute">${on.size?'Rien à afficher.':'Touchez un bouton pour afficher les lieux.'}</p>`}
-function draw(){show();const food=all().filter(p=>G.food.includes(p.c)),n=P.pts.length;
-if(food.length){const covered=Math.min(P.pts.at(-1)[2],P.done.length*40),k=[0,...food.map(p=>p.km).filter(k=>k<=covered),covered];
-const g=k.slice(1).map((b,i)=>[k[i],b]).filter(x=>x[1]-x[0]>30);
-$('gaps').innerHTML=g.map(x=>`<div class="item">${Math.round(x[1]-x[0])} km, du km ${Math.round(x[0])} au km ${Math.round(x[1])}</div>`).join('')||'Aucune portion de plus de 30 km.'}else $('gaps').textContent='Après analyse.';
+function draw(){show();const water=all().filter(p=>p.c==='water'),n=P.pts.length;
+if(P.done.length){const covered=Math.min(P.pts.at(-1)[2],P.done.length*40),k=[0,...water.map(p=>p.km).filter(k=>k<=covered),covered];
+const g=k.slice(1).map((b,i)=>[k[i],b]).filter(x=>x[1]-x[0]>40);
+$('gaps').innerHTML=g.map(x=>`<div class="item">${Math.round(x[1]-x[0])} km, du km ${Math.round(x[0])} au km ${Math.round(x[1])}</div>`).join('')||'Aucune portion de plus de 40 km.'}else $('gaps').textContent='Après analyse.';
 if(!window.L||!n)return;$('map').style.display='block';
 if(!map){map=L.map('map',{preferCanvas:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
 if(layer)layer.remove();const line=L.polyline(P.pts.map(p=>[p[0],p[1]]),{color:'#d6246e'});layer=L.layerGroup([line]).addTo(map);
-const col={bakery:'#b45f06',market:'#1155cc',fuel:'#555',resto:'#7a3fa0',water:'#008c99',hotel:'#c00'};
+const col={bakery:'#b45f06',market:'#1155cc',fuel:'#555',resto:'#7a3fa0',water:'#008c99',hotel:'#c00',cemetery:'#2e7d32'};
 for(const p of all())if(shown(p.c))L.circleMarker(p.ll,{radius:5,color:col[p.c]}).bindPopup(item(p)).addTo(layer);
 if(map._n!==n){map.fitBounds(line.getBounds());map._n=n}}
 /* course */

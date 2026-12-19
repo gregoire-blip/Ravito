@@ -43,8 +43,6 @@ small,.mute{color:var(--mute)}a{color:var(--hi)}
 <div id="cats"><button data-g="food" aria-pressed="false">Ravito</button><button data-g="water" aria-pressed="false">Eau</button><button data-g="hotel" aria-pressed="false">Hôtels</button><button data-g="resto" aria-pressed="false">Resto</button><button data-g="cemetery" aria-pressed="false">Cimetière</button></div>
 <div id="next"></div>
 <h2>Estimateur de temps</h2>
-<div class="stack two"><button id="pick" aria-pressed="false">Poser un point sur la carte</button><button id="clr">Effacer le point</button></div>
-<label class="field">Km du point <input id="tkm" type="number" min="0" step="0.1"></label>
 <label class="field">Vitesse moyenne (km/h) <input id="spd" type="number" min="10" max="35" step="0.5"></label>
 <small>21,2 km/h = votre moyenne Strava sur 8 sorties de plus de 250 km (environ 12 m de D+ par km). Le temps est ajusté au dénivelé réel du trajet (7 min par 100 m de D+) et ne compte pas les arrêts.</small>
 <div id="est" class="card"></div>
@@ -59,7 +57,7 @@ const $=id=>document.getElementById(id);
 const CAT={bakery:'Boulangerie',market:'Supermarché ou épicerie',fuel:'Station-service',resto:'Restaurant, café',water:'Eau potable',hotel:'Hôtel',cemetery:'Cimetière'};
 const G={food:['bakery','market','fuel'],water:['water'],hotel:['hotel'],resto:['resto'],cemetery:['cemetery']},on=new Set();
 const shown=c=>[...on].some(g=>G[g].includes(c));
-let P={name:'',pts:[],pois:{},done:[],rad:0,hot:true},map,layer,me,pos=0,busy=false,tgt=null,armed=false;
+let P={name:'',pts:[],pois:{},done:[],rad:0,hot:true},map,layer,me,pos=0,busy=false,tgt=null,tip='';
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const status=t=>$('status').textContent=t;
 /* stockage */
@@ -124,22 +122,22 @@ if(P.done.length){const covered=Math.min(P.pts.at(-1)[2],P.done.length*40),k=[0,
 const g=k.slice(1).map((b,i)=>[k[i],b]).filter(x=>x[1]-x[0]>40);
 $('gaps').innerHTML=g.map(x=>`<div class="item">${Math.round(x[1]-x[0])} km, du km ${Math.round(x[0])} au km ${Math.round(x[1])}</div>`).join('')||'Aucune portion de plus de 40 km.'}else $('gaps').textContent='Après analyse.';
 if(!window.L||!n)return;$('map').style.display='block';
-if(!map){map=L.map('map',{preferCanvas:true});map.on('click',onMap);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
+if(!map){map=L.map('map',{preferCanvas:true});map.on('click',onMap);L.control.scale({imperial:false}).addTo(map);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
 if(layer)layer.remove();const line=L.polyline(P.pts.map(p=>[p[0],p[1]]),{color:'#d6246e'});layer=L.layerGroup([line]).addTo(map);
 const col={bakery:'#b45f06',market:'#1155cc',fuel:'#555',resto:'#7a3fa0',water:'#008c99',hotel:'#c00',cemetery:'#2e7d32'};
-for(const p of all())if(shown(p.c))L.circleMarker(p.ll,{radius:5,color:col[p.c]}).bindPopup(item(p)).addTo(layer);
-if(tgt!=null)L.circleMarker([at(tgt,0),at(tgt,1)],{radius:10,color:'#fff',weight:3,fillColor:'#e11d48',fillOpacity:1}).bindTooltip('Cible').addTo(layer);
+for(const p of all())if(shown(p.c))L.circleMarker(p.ll,{radius:5,color:col[p.c],bubblingMouseEvents:false}).bindPopup(item(p)).addTo(layer);
+if(tgt!=null)L.circleMarker([at(tgt,0),at(tgt,1)],{radius:10,color:'#fff',weight:3,fillColor:'#e11d48',fillOpacity:1,bubblingMouseEvents:false}).bindTooltip(tip||'Cible',{permanent:true,direction:'top'}).on('click',()=>{tgt=null;draw()}).addTo(layer);
 if(map._n!==n){map.fitBounds(line.getBounds());map._n=n}}
 /* course */
 let lock,watch,fix=false,center=false;
 async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(watch&&!document.hidden)awake()});
-$('gps').onclick=()=>{if(!P.pts.length)return status('Chargez d’abord un parcours.');center=true;if(watch){if(me){map.setView(me.getLatLng(),15);center=false}return}awake();
+$('gps').onclick=()=>{if(!P.pts.length)return status('Chargez d’abord un parcours.');center=true;if(watch){if(me){map.setView(me.getLatLng(),13);center=false}return}awake();
 watch=navigator.geolocation.watchPosition(g=>{const here=[g.coords.latitude,g.coords.longitude];
 /* cherche d’abord près du km saisi ou du dernier km (boucles, allers-retours) */
 let r=project(here,P.pts.filter(p=>p[2]>pos-10&&p[2]<pos+(fix?30:60)));if(r.d>1)r=project(here,P.pts);
 pos=r.km;fix=true;gpsPos=pos;status(`Position : km ${pos.toFixed(1)}, à ${r.d.toFixed(1)} km du tracé.`);show();
-if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).addTo(map);if(center){map.setView(here,15);center=false}}},
+if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).addTo(map);if(center){map.setView(here,13);center=false}}},
 ()=>status('Position indisponible. Autorisez la localisation pour ce site.'),{enableHighAccuracy:true,maximumAge:10000})};
 $('km').oninput=()=>{pos=+$('km').value;fix=false;show()};
 for(const b of $('cats').children)b.onclick=()=>{const g=b.dataset.g;on.has(g)?on.delete(g):on.add(g);b.setAttribute('aria-pressed',on.has(g));draw()};$('city').onchange=()=>{P.city=+$('city').value;save();draw()};$('go').onclick=analyse;
@@ -156,20 +154,16 @@ ref=sm[0];pts.forEach((p,k)=>{const e=sm[k];if(e-ref>3){A+=e-ref;ref=e}else if(r
 function at(km,i){const q=P.pts;let lo=0,hi=q.length-1;if(km<=0)return q[0][i];if(km>=q[hi][2])return q[hi][i];
 while(hi-lo>1){const m=(lo+hi)>>1;q[m][2]<=km?lo=m:hi=m}const a=q[lo],b=q[hi],t=(km-a[2])/((b[2]-a[2])||1);return a[i]+t*(b[i]-a[i])}
 const fmt=h=>{const m=Math.round(h*60);return m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`};
-function est(){const el=$('est');
+function est(){tip='';const el=$('est');
 if(!P.pts.length)return el.innerHTML='<small>Chargez ou importez un parcours.</small>';
-if(tgt==null)return el.innerHTML='<small>Posez un point sur la carte, touchez « Cible » sur un lieu de la liste ou saisissez un km.</small>';
+if(tgt==null)return el.innerHTML='<small>Touchez la carte pour poser un point, touchez-le à nouveau pour l’enlever. Vous pouvez aussi toucher « Cible » sur un lieu de la liste.</small>';
 if(mode==='race'&&!fix)return el.innerHTML='<small>Touchez « Me localiser » : le trajet est calculé depuis votre position.</small>';
 const V=Math.min(35,Math.max(10,+$('spd').value||21.2)),fwd=tgt>=pos,lo=Math.min(pos,tgt),hi=Math.max(pos,tgt),d=hi-lo,has=P.pts[0][4]!==undefined;
 let up=0,dn=0,h;if(has){const A=at(hi,4)-at(lo,4),D=at(hi,5)-at(lo,5);up=fwd?A:D;dn=fwd?D:A;
 const vf=1/(1/V-12.5*7/6000);h=d/vf+up*7/6000}else h=d/V;
-el.innerHTML=`<div class="t">${fmt(h)}</div><b>${d.toFixed(1)} km</b>${has?` · D+ ${Math.round(up)} m · D− ${Math.round(dn)} m`:''}<br><small>du km ${pos.toFixed(1)} au km ${tgt.toFixed(1)}${fwd?'':' (derrière vous)'}${has?'':'. Altitudes absentes : rechargez votre GPX, l’analyse est conservée. Estimation sans dénivelé réel.'}${mode==='race'?`. Arrivée vers ${new Date(Date.now()+h*36e5).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`:''}</small>`}
-function setTarget(km){tgt=km;$('tkm').value=km.toFixed(1);draw()}
-function onMap(ev){if(!armed)return;armed=false;$('pick').setAttribute('aria-pressed','false');setTarget(project([ev.latlng.lat,ev.latlng.lng],P.pts).km);$('est').scrollIntoView({behavior:'smooth',block:'center'})}
-$('pick').onclick=()=>{if(!P.pts.length)return status('Chargez ou importez d’abord un parcours.');if(!map)return status('Carte indisponible : saisissez un km ou touchez « Cible » dans la liste.');
-armed=true;$('pick').setAttribute('aria-pressed','true');status('Touchez la carte à l’endroit voulu.');$('map').scrollIntoView({behavior:'smooth',block:'center'})};
-$('clr').onclick=()=>{tgt=null;armed=false;$('pick').setAttribute('aria-pressed','false');$('tkm').value='';draw()};
-$('tkm').oninput=()=>{tgt=$('tkm').value===''?null:+$('tkm').value;draw()};
+tip=`${fmt(h)} · ${d.toFixed(1)} km`+(has?` · D+ ${Math.round(up)} m`:'');el.innerHTML=`<div class="t">${fmt(h)}</div><b>${d.toFixed(1)} km</b>${has?` · D+ ${Math.round(up)} m · D− ${Math.round(dn)} m`:''}<br><small>du km ${pos.toFixed(1)} au km ${tgt.toFixed(1)}${fwd?'':' (derrière vous)'}${has?'':'. Altitudes absentes : rechargez votre GPX, l’analyse est conservée. Estimation sans dénivelé réel.'}${mode==='race'?`. Arrivée vers ${new Date(Date.now()+h*36e5).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`:''}</small>`}
+function setTarget(km){tgt=km;draw()}
+function onMap(ev){if(P.pts.length)setTarget(project([ev.latlng.lat,ev.latlng.lng],P.pts).km)}
 try{$('spd').value=localStorage.getItem('ravito_speed')||21.2}catch(e){$('spd').value=21.2}
 $('spd').oninput=()=>{try{localStorage.setItem('ravito_speed',$('spd').value)}catch(e){}est()};
 document.addEventListener('click',e=>{const b=e.target.closest('.tgt');if(b)setTarget(+b.dataset.km)});

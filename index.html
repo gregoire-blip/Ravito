@@ -76,8 +76,11 @@ function loadGPX(txt){const x=new DOMParser().parseFromString(txt,'text/xml');le
 const pts=[];let km=0;for(const e of n){const el=e.getElementsByTagName('ele')[0],p=[+e.getAttribute('lat'),+e.getAttribute('lon'),0,el?parseFloat(el.textContent):null];if(pts.length){const d=dist(pts[pts.length-1],p);if(d<.02)continue;km+=d}p[2]=km;pts.push(p)}
 if(pts.length<2)return status('Ce fichier ne contient pas de tracé lisible.');
 const has=elev(pts);for(const p of pts){p[0]=+p[0].toFixed(6);p[1]=+p[1].toFixed(6);p[2]=+p[2].toFixed(3);if(has)for(let k=3;k<6;k++)p[k]=+p[k].toFixed(1);else p.length=3}
-if(P.pts.length&&Math.abs(P.pts.at(-1)[2]-km)<.3&&dist(P.pts[0],pts[0])<.05){P.pts=pts;save();draw();return status(`Tracé rechargé${has?' avec les altitudes':''} : l’analyse est conservée.`)}
-P={name:'',pts,pois:{},done:[],rad:0,hot:true};pos=0;$('km').value=0;save();draw();status(`Tracé chargé : ${Math.round(km)} km. Lancez l’analyse.`)}
+const nb=Object.keys(P.pois||{}).length;
+if(P.pts.length&&nb){const L0=P.pts.at(-1)[2],dl=Math.abs(L0-km)/L0,ds=dist(P.pts[0],pts[0]);
+if(dl<.03&&ds<1){remap(pts,km);P.pts=pts;save();draw();return status(`Tracé rechargé${has?' avec les altitudes':''} : analyse conservée (${nb} lieux).`)}
+var diff=` Ce tracé diffère de l’ancien (longueur ${(dl*100).toFixed(1)} %, départ à ${ds.toFixed(1)} km) : l’analyse est à refaire.`}
+P={name:'',pts,pois:{},done:[],rad:0,hot:true};pos=0;$('km').value=0;save();draw();status(`Tracé chargé : ${Math.round(km)} km. Lancez l’analyse.${typeof diff==='string'?diff:''}${has?'':' Pas d’altitudes dans ce GPX.'}`)}
 /* OpenStreetMap */
 const API=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -89,7 +92,7 @@ if(i<11&&dead.size<3){status(`${h} : ${errs[h]}. Nouvel essai dans 30 s…`);awa
 throw Error(Object.entries(errs).map(x=>x.join(' : ')).join(' ; '))}
 function category(t){if(t.amenity==='grave_yard'||t.landuse==='cemetery')return'cemetery';if(t.shop==='bakery')return'bakery';if(/^(supermarket|convenience|general)$/.test(t.shop))return'market';if(t.amenity==='fuel')return'fuel';
 if(/^(restaurant|fast_food|cafe|bar)$/.test(t.amenity))return'resto';if(t.amenity==='drinking_water')return'water';if(t.tourism==='hotel')return'hotel'}
-async function analyse(){if(busy||!P.pts.length)return;busy=true;const rad=+$('rad').value,hot=true;
+async function analyse(){if(busy)return status('Une analyse est déjà en cours : attendez la fin ou rechargez la page.');if(!P.pts.length)return;busy=true;const rad=+$('rad').value,hot=true;
 if(P.rad!==rad||P.hot!==hot||P.v!==2){P.v=2;P.pois={};P.done=[];P.cim=[];P.rad=rad;P.hot=hot}
 const total=P.pts.at(-1)[2],n=Math.ceil(total/40);
 try{for(let i=0;i<n;i++){P.cim??=[];const full=!P.done.includes(i);if(!full&&P.cim.includes(i))continue;status(`Analyse : tronçon ${i+1} sur ${n}…`);
@@ -141,12 +144,14 @@ if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fill
 ()=>status('Position indisponible. Autorisez la localisation pour ce site.'),{enableHighAccuracy:true,maximumAge:10000})};
 $('km').oninput=()=>{pos=+$('km').value;fix=false;show()};
 for(const b of $('cats').children)b.onclick=()=>{const g=b.dataset.g;on.has(g)?on.delete(g):on.add(g);b.setAttribute('aria-pressed',on.has(g));draw()};$('city').onchange=()=>{P.city=+$('city').value;save();draw()};$('go').onclick=analyse;
-$('gpx').onchange=async e=>{const f=e.target.files[0];if(f&&!busy)loadGPX(await f.text());e.target.value=''};
-const doImp=async e=>{const f=e.target.files[0];e.target.value='';if(!f||busy)return;try{const d=JSON.parse(await f.text());if(!d.pts?.length)throw 0;P=d;pos=0;$('rad').value=P.rad||700;$('city').value=P.city||0.05;await save();draw();status('Parcours importé.')}catch(x){status('Fichier non reconnu : choisissez un export Ravito.')}};
+$('gpx').onchange=async e=>{const f=e.target.files[0];if(f&&busy)status('Analyse en cours : rechargez la page, puis rechargez le GPX.');else if(f)loadGPX(await f.text());e.target.value=''};
+const doImp=async e=>{const f=e.target.files[0];e.target.value='';if(f&&busy)return status('Analyse en cours : rechargez la page, puis importez.');if(!f)return;try{const d=JSON.parse(await f.text());if(!d.pts?.length)throw 0;P=d;pos=0;$('rad').value=P.rad||700;$('city').value=P.city||0.05;await save();draw();status('Parcours importé.')}catch(x){status('Fichier non reconnu : choisissez un export Ravito.')}};
 $('imp').onchange=doImp;$('imp2').onchange=doImp;
 $('exp').onclick=()=>{P.city=+$('city').value;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(P)],{type:'application/json'}));a.download='parcours-ravito.json';a.click();status('Analyse enregistrée dans vos téléchargements.')};
 db.then(d=>{const r=d.transaction('p').objectStore('p').get('cur');r.onsuccess=()=>{if(r.result){P=r.result;$('rad').value=P.rad||700;$('city').value=P.city||0.05;draw();status('Parcours enregistré rechargé.')}}});
 /* altitudes : lissage sur 100 m puis cumul des montées et descentes (seuil 3 m) */
+function lb(a,k){let l=0,h=a.length-1;while(l<h){const m=(l+h)>>1;if(a[m][2]<k)l=m+1;else h=m}return l}
+function remap(np,L){const f=L/P.pts.at(-1)[2];for(const p of Object.values(P.pois)){const c=p.km*f,w=np.slice(lb(np,c-15),lb(np,c+15)+1);if(w.length<2)continue;const r=project(p.ll,w);p.km=r.km;p.off=r.d}memoSrc=null}
 function elev(pts){const n=pts.length;if(pts.filter(p=>p[3]!=null&&!isNaN(p[3])).length<n*.8)return false;
 let last=pts.find(p=>p[3]!=null&&!isNaN(p[3]))[3];for(const p of pts){if(p[3]==null||isNaN(p[3]))p[3]=last;else last=p[3]}
 let i=0,j=0,sum=0,ref,A=0,D=0;const sm=[];for(let k=0;k<n;k++){while(j<n&&pts[j][2]<=pts[k][2]+.05)sum+=pts[j++][3];while(pts[i][2]<pts[k][2]-.05)sum-=pts[i++][3];sm.push(sum/(j-i))}

@@ -125,7 +125,7 @@ if(P.done.length){const covered=Math.min(P.pts.at(-1)[2],P.done.length*40),k=[0,
 const g=k.slice(1).map((b,i)=>[k[i],b]).filter(x=>x[1]-x[0]>40);
 $('gaps').innerHTML=g.map(x=>`<div class="item">${Math.round(x[1]-x[0])} km, du km ${Math.round(x[0])} au km ${Math.round(x[1])}</div>`).join('')||'Aucune portion de plus de 40 km.'}else $('gaps').textContent='Après analyse.';
 if(!window.L||!n)return;$('map').style.display='block';
-if(!map){map=L.map('map',{preferCanvas:true});map.on('click',onMap);L.control.scale({imperial:false}).addTo(map);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
+if(!map){map=L.map('map',{preferCanvas:true,zoomSnap:.25});map.on('click',onMap);L.control.scale({imperial:false}).addTo(map);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map)}
 if(layer)layer.remove();const line=L.polyline(P.pts.map(p=>[p[0],p[1]]),{color:'#d6246e'});layer=L.layerGroup([line]).addTo(map);
 const col={bakery:'#b45f06',market:'#1155cc',fuel:'#555',resto:'#7a3fa0',water:'#008c99',hotel:'#c00',cemetery:'#2e7d32'};
 for(const p of all())if(shown(p.c))L.circleMarker(p.ll,{radius:5,color:col[p.c],bubblingMouseEvents:false}).bindPopup(item(p)).addTo(layer);
@@ -135,12 +135,12 @@ if(map._n!==n){map.fitBounds(line.getBounds());map._n=n}}
 let lock,watch,fix=false,center=false;
 async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(watch&&!document.hidden)awake()});
-$('gps').onclick=()=>{if(!P.pts.length)return status('Chargez d’abord un parcours.');center=true;if(watch){if(me){map.setView(me.getLatLng(),13);center=false}return}awake();
+$('gps').onclick=()=>{if(!P.pts.length)return status('Chargez d’abord un parcours.');center=true;if(watch){if(me){map.setView(me.getLatLng(),z5(me.getLatLng().lat));center=false}return}awake();
 watch=navigator.geolocation.watchPosition(g=>{const here=[g.coords.latitude,g.coords.longitude];
 /* cherche d’abord près du km saisi ou du dernier km (boucles, allers-retours) */
 let r=project(here,P.pts.filter(p=>p[2]>pos-10&&p[2]<pos+(fix?30:60)));if(r.d>1)r=project(here,P.pts);
 pos=r.km;fix=true;gpsPos=pos;status(`Position : km ${pos.toFixed(1)}, à ${r.d.toFixed(1)} km du tracé.`);show();
-if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).addTo(map);if(center){map.setView(here,13);center=false}}},
+if(map){me?me.setLatLng(here):me=L.circleMarker(here,{radius:9,color:'#000',fillColor:'#ffd23f',fillOpacity:1}).addTo(map);if(center){map.setView(here,z5(here[0]));center=false}}},
 ()=>status('Position indisponible. Autorisez la localisation pour ce site.'),{enableHighAccuracy:true,maximumAge:10000})};
 $('km').oninput=()=>{pos=+$('km').value;fix=false;show()};
 for(const b of $('cats').children)b.onclick=()=>{const g=b.dataset.g;on.has(g)?on.delete(g):on.add(g);b.setAttribute('aria-pressed',on.has(g));draw()};$('city').onchange=()=>{P.city=+$('city').value;save();draw()};$('go').onclick=analyse;
@@ -150,6 +150,8 @@ $('imp').onchange=doImp;$('imp2').onchange=doImp;
 $('exp').onclick=()=>{P.city=+$('city').value;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(P)],{type:'application/json'}));a.download='parcours-ravito.json';a.click();status('Analyse enregistrée dans vos téléchargements.')};
 db.then(d=>{const r=d.transaction('p').objectStore('p').get('cur');r.onsuccess=()=>{if(r.result){P=r.result;$('rad').value=P.rad||700;$('city').value=P.city||0.05;draw();status('Parcours enregistré rechargé.')}}});
 /* altitudes : lissage sur 100 m puis cumul des montées et descentes (seuil 3 m) */
+/* zoom où la barre d’échelle affiche 5 km (≈ 75 m par pixel) */
+const z5=lat=>Math.round(Math.log2(156543.03*Math.cos(lat*Math.PI/180)/75)*4)/4;
 function lb(a,k){let l=0,h=a.length-1;while(l<h){const m=(l+h)>>1;if(a[m][2]<k)l=m+1;else h=m}return l}
 function remap(np,L){const f=L/P.pts.at(-1)[2];for(const p of Object.values(P.pois)){const c=p.km*f,w=np.slice(lb(np,c-15),lb(np,c+15)+1);if(w.length<2)continue;const r=project(p.ll,w);p.km=r.km;p.off=r.d}memoSrc=null}
 function elev(pts){const n=pts.length;if(pts.filter(p=>p[3]!=null&&!isNaN(p[3])).length<n*.8)return false;
